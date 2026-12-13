@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Виртуальные окружения
+.venv/
+venv/
+env/
+ENV/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Данные и артефакты проекта
+Хакатон_инициативы.xls
+Концепции/
+*.pkl
+*.joblib
+*.parquet
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# ОС
+.DS_Store
+Thumbs.db
+
+# Логи и кэш
+*.log
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Тестовый ноутбук
+test.ipynb
