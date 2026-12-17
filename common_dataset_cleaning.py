@@ -55,7 +55,6 @@ def load_and_clean(path: str, sheet_name=0) -> pd.DataFrame:
     else:
         df = df.reset_index(drop=True)
 
-    df["has_long_summary"] = (df["Summary"].fillna("").str.len() > 100).astype(int)
     df["Summary"] = df["Summary"].apply(clean_and_truncate)
 
     df["lead_team"] = (

@@ -106,7 +106,8 @@ class CatMultiCategoryEncoder:
         return X.drop(columns=[self.col])
 
 
-def build_features_catboost(X_train, X_test, y_train=None):
+def fit_feature_encoders_catboost(X_train, y_train=None):
+    """Создаёт и обучает энкодеры только на train."""
     encoders = [
         CatSingleCategoryEncoder("performer", "performer"),
         CatSingleCategoryEncoder("team_performer", "team"),
@@ -114,34 +115,38 @@ def build_features_catboost(X_train, X_test, y_train=None):
         CatMultiCategoryEncoder("Information System", prefix="sys"),
     ]
 
-    for e in encoders:
-        e.fit(X_train, y_train)
+    for encoder in encoders:
+        encoder.fit(X_train, y_train)
 
-    def _apply(X):
-        X = X.copy()
+    return encoders
 
-        for e in encoders:
-            X = e.transform(X)
 
-        return X.drop(
-            columns=["Key", "Summary"],
-            errors="ignore"
-        )
+def transform_features_catboost(X, encoders, cat_cols=None):
+    """
+    Применяет ранее обученные энкодеры.
 
-    Xtr = _apply(X_train)
-    Xte = _apply(X_test)
+    Если cat_cols не переданы, определяет категориальные
+    признаки по преобразованному X.
+    """
+    X = X.copy()
 
-    # Определяем категориальные признаки по train
-    cat_cols = Xtr.select_dtypes(
-        include=["object", "category", "string"]
-    ).columns.tolist()
+    for encoder in encoders:
+        X = encoder.transform(X)
 
-    # Гарантируем одинаковые типы категорий в train и test
+    X = X.drop(
+        columns=["Key", "Summary"],
+        errors="ignore"
+    )
+
+    # При первом вызове определяем категориальные признаки.
+    if cat_cols is None:
+        cat_cols = X.select_dtypes(
+            include=["object", "category", "string"]
+        ).columns.tolist()
+
+    # Приводим категории к строковому типу.
     for col in cat_cols:
-        Xtr[col] = Xtr[col].fillna("unknown").astype(str)
-        Xte[col] = Xte[col].fillna("unknown").astype(str)
+        X[col] = X[col].fillna("unknown").astype(str)
 
-    # Проверяем согласованность признаков
-    assert Xtr.columns.tolist() == Xte.columns.tolist()
+    return X, cat_cols
 
-    return Xtr, Xte, cat_cols

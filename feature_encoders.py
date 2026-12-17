@@ -110,27 +110,21 @@ class TopNOneHot:
         return X.drop(columns=[self.col])
 
 
-def build_features(X_train, X_test, y_train=None):
+def fit_feature_encoders(X_train, y_train=None):
     encoders = [
         SingleCategoryEncoder(
-            "performer",
-            "performer",
+            "performer", "performer",
             top_ks=(1, 5),
-            share_thresholds=(0.005, 0.01, 0.02, 0.04),
             special=("unknown",),
         ),
         SingleCategoryEncoder(
-            "team_performer",
-            "team",
+            "team_performer", "team",
             top_ks=(1, 5),
-            share_thresholds=(0.005, 0.01, 0.02, 0.04),
             special=("multiteam", "unknown"),
         ),
         SingleCategoryEncoder(
-            "client",
-            "client",
+            "client", "client",
             top_ks=(1, 5),
-            share_thresholds=(0.005, 0.01, 0.02, 0.04),
             special=("unknown",),
         ),
         SystemEncoder("Information System", top_n=8, prefix="sys"),
@@ -138,13 +132,16 @@ def build_features(X_train, X_test, y_train=None):
         TopNOneHot("lead_team", "lead", top_n=10),
     ]
 
-    for e in encoders:
-        e.fit(X_train, y_train)
+    for encoder in encoders:
+        encoder.fit(X_train, y_train)
 
-    def _apply(X):
-        X = X.copy()
-        for e in encoders:
-            X = e.transform(X)
-        return X.drop(columns=["Key"], errors="ignore")
+    return encoders
 
-    return _apply(X_train), _apply(X_test), encoders
+
+def transform_features(X, encoders):
+    X = X.copy()
+
+    for encoder in encoders:
+        X = encoder.transform(X)
+
+    return X.drop(columns=["Key"], errors="ignore")

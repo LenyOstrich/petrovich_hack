@@ -1,44 +1,85 @@
 import pandas as pd
+import numpy as np
 
 
-def add_time_features(train: pd.DataFrame, test: pd.DataFrame,
-                      date_col: str = "_date_taken",
-                      window_days: int = 30):
+def add_time_features(
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    val: pd.DataFrame = None,
+    date_col: str = "_date_taken",
+    window_days: int = 30,
+):
     """
-    Добавляет:
-      - month (1..12), quarter, dayofweek, is_weekend
-      - n_initiatives_window: сколько инициатив было за `window_days` до этой (включительно)
-        Считается по train+test вместе, но это не статистика таргета — это счётчик событий
-        (утечки нет: считаем только прошлые даты, не будущие)
-    """
-    train = train.copy()
-    test = test.copy()
+    Добавляет временные признаки:
+      - month
+      - quarter
+      - dayofweek
+      - n_initiatives_window:
+        количество инициатив за window_days до текущей даты включительно.
 
-    for df in (train, test):
-        d = pd.to_datetime(df[date_col], format="%d/%b/%y %H:%M", errors="coerce")
+    Считает признаки на объединении train, val, test,
+    но использует только даты, не превышающие дату текущей инициативы.
+
+    Возвращает:
+      - train, test — если val=None;
+      - train, val, test — если val передан.
+    """
+
+    datasets = {"train": train.copy(), "test": test.copy()}
+
+    if val is not None:
+        datasets["val"] = val.copy()
+
+    # Приводим даты и добавляем календарные признаки
+    for df in datasets.values():
+        d = pd.to_datetime(df[date_col], errors="coerce")
+
         df["month"] = d.dt.month
         df["quarter"] = d.dt.quarter
         df["dayofweek"] = d.dt.dayofweek
-        df["is_weekend"] = (d.dt.dayofweek >= 5).astype(int)
 
-    # n_initiatives_window: считаем по объединённому датасету,
-    # но только «назад» (rolling на отсортированных датах)
-    all_dates = pd.concat([
-        train[date_col].rename("date"),
-        test[date_col].rename("date"),
-    ], ignore_index=True)
-    all_sorted = all_dates.to_frame()
-    all_sorted["date"] = pd.to_datetime(all_sorted["date"], format="%d/%b/%y %H:%M", errors="coerce")
-    all_sorted = all_sorted.dropna().sort_values("date").reset_index(drop=True)
+    # Объединяем все даты
+    all_dates = pd.concat(
+        [df[date_col] for df in datasets.values()],
+        ignore_index=True,
+    )
 
-    all_sorted["n_initiatives_window"] = all_sorted["date"].apply(
-        lambda d: ((all_sorted["date"] >= d - pd.Timedelta(days=window_days)) & (all_sorted["date"] <= d)).sum()
-    ).astype(int)
+    all_dates = pd.to_datetime(all_dates, errors="coerce")
+    valid_dates = all_dates.dropna().sort_values().to_numpy()
 
-    date_to_count = all_sorted.groupby("date")["n_initiatives_window"].last().to_dict()
+    # Для каждой даты считаем количество инициатив
+    # в интервале [date - window_days, date].
+    window = np.timedelta64(window_days, "D")
 
-    for df in (train, test):
-        d = pd.to_datetime(df[date_col], format="%d/%b/%y %H:%M", errors="coerce")
-        df["n_initiatives_window"] = d.map(date_to_count).fillna(0).astype(int)
+    left = np.searchsorted(
+        valid_dates,
+        valid_dates - window,
+        side="left",
+    )
 
-    return train, test
+    counts = np.arange(1, len(valid_dates) + 1) - left
+
+    # Формируем соответствие дата -> количество инициатив
+    date_to_count = (
+        pd.DataFrame({
+            "date": valid_dates,
+            "count": counts,
+        })
+        .groupby("date")["count"]
+        .last()
+        .to_dict()
+    )
+
+    # Записываем признаки в каждый датасет
+    for df in datasets.values():
+        d = pd.to_datetime(df[date_col], errors="coerce")
+        df["n_initiatives_window"] = (
+            d.map(date_to_count)
+            .fillna(0)
+            .astype(int)
+        )
+
+    if val is not None:
+        return datasets["train"], datasets["val"], datasets["test"]
+
+    return datasets["train"], datasets["test"]
