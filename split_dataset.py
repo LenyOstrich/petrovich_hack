@@ -25,8 +25,9 @@ def temporal_split(df, val_size=0.0, test_size=0.2, date_col="_date_taken"):
         return train, val, test
 
     cut = n - n_test
-    train = df.iloc[:cut].reset_index(drop=True)
-    test  = df.iloc[cut:].reset_index(drop=True)
+    cut_date = df[date_col].iloc[cut]
+    train = df[df[date_col] < cut_date]
+    test  = df[df[date_col] >= cut_date]
     return train, test
 
 

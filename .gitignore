@@ -43,3 +43,6 @@ Thumbs.db
 
 # Тестовый ноутбук
 test.ipynb
+
+# CatBoost info
+catboost_info/

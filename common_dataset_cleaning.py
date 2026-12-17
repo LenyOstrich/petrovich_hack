@@ -2,12 +2,12 @@ import pandas as pd
 import re
 
 
-SIZE_ORDER = {"XS": 0, "S": 1, "M": 2, "L": 3, "XL": 4, "extreme L": 5}
+SIZE_ORDER = {"XS": 0, "S": 1, "M": 2, "L": 3, "XL": 4, "EXTREME L": 5, "UNKNOWN": -1}
 
 LEAK_COLUMNS = [
+    "Размер итоговый",          # утечка (итоговый = следствие)
     "Размер (заявленный на старте)",
-    "Трудозатраты (в часах)",
-    "Lead time",
+    "Трудозатраты (в часах)",   # не таргет, но и не признак
     "Status",
     "Дата выкладки",
     "Time in UAT",
@@ -17,7 +17,8 @@ LEAK_COLUMNS = [
 ]
 
 RENAME_MAP = {
-    "Размер итоговый": "target",
+    "Lead time": "target",                       # ← таргет
+    "Размер (заявленный на старте)": "size_start",  # ← признак
     "Аналитик ини / исполнитель задачи": "performer",
     "Команда исполнитель": "team_performer",
     "Заказчик": "client",
@@ -42,17 +43,13 @@ def clean_and_truncate(text, max_len=100):
         return text
     return text[:max_len].rsplit(" ", 1)[0]
 
+
 def load_and_clean(path: str, sheet_name=0) -> pd.DataFrame:
-    # Чтение с указанного листа
     df = pd.read_excel(path, sheet_name=sheet_name, dtype=str)
 
-    # Удаление утечек
     df = df.drop(columns=[c for c in LEAK_COLUMNS if c in df.columns], errors="raise")
-
-    # 2. Переименование
     df = df.rename(columns=RENAME_MAP)
 
-    # final: оставляем только не-финальные строки, колонку дропаем
     if "final" in df.columns:
         df = df[df["final"].isna()].drop(columns=["final"]).reset_index(drop=True)
     else:
@@ -62,46 +59,30 @@ def load_and_clean(path: str, sheet_name=0) -> pd.DataFrame:
     df["Summary"] = df["Summary"].apply(clean_and_truncate)
 
     df["lead_team"] = (
-        df["lead_team"]
-        .replace("", pd.NA)
-        .fillna("unknown")
-        .astype(str)
-        .str.strip()
-        .str.replace(r"\s+", " ", regex=True)
-        .str.casefold()
+        df["lead_team"].replace("", pd.NA).fillna("unknown").astype(str)
+        .str.strip().str.replace(r"\s+", " ", regex=True).str.casefold()
     )
-
     df["Stream"] = (
-        df["Stream"]
-        .replace("", pd.NA).fillna("unknown").astype(str)
+        df["Stream"].replace("", pd.NA).fillna("unknown").astype(str)
         .str.strip().str.replace(r"\s+", " ", regex=True).str.casefold()
     )
 
     teams_norm = (
-        df["team_performer"]
-        .replace("", pd.NA).fillna("unknown").astype(str)
+        df["team_performer"].replace("", pd.NA).fillna("unknown").astype(str)
         .str.strip().str.replace(r"\s+", " ", regex=True).str.casefold()
     )
-
     for col in ["performer", "client"]:
         df[col] = (
-            df[col]
-            .replace("", pd.NA)
-            .fillna("unknown")
-            .astype(str)
-            .str.strip()
-            .str.replace(r"\s+", " ", regex=True)
-            .str.casefold()
+            df[col].replace("", pd.NA).fillna("unknown").astype(str)
+            .str.strip().str.replace(r"\s+", " ", regex=True).str.casefold()
         )
 
     is_multi = teams_norm.str.contains(",", na=False)
     df["is_multiteam"] = is_multi.astype(int)
     df["team_performer"] = teams_norm.where(~is_multi, "multiteam")
 
-    # information_system_list + is_multi_system
     system_norm = (
-        df["Information System"]
-        .replace("", pd.NA).fillna("unknown").astype(str)
+        df["Information System"].replace("", pd.NA).fillna("unknown").astype(str)
         .str.strip().str.replace(r"\s+", " ", regex=True)
     )
     df["Information System"] = system_norm.apply(
@@ -109,16 +90,10 @@ def load_and_clean(path: str, sheet_name=0) -> pd.DataFrame:
     )
     df["is_multi_system"] = (df["Information System"].apply(len) > 1).astype(int)
 
-    # target: 47 NaN на листе 1 и 21 493 на листе 2 → дропаем строки без таргета
-    df["target"] = df["target"].replace("", pd.NA).str.strip()
+    # target = Lead time → float
+    df["target"] = df["target"].str.replace(",", ".", regex=False).pipe(pd.to_numeric, errors="coerce")
     df = df.dropna(subset=["target"]).reset_index(drop=True)
 
-    df["target"] = df["target"].map(SIZE_ORDER)
-    if df["target"].isna().any():
-        bad = df.loc[df["target"].isna(), "target"]
-        raise ValueError(f"Неизвестные значения target: {bad.unique()}")
-
-    # 8. Проверки
     missing = [c for c in EXPECTED_COLUMNS if c not in df.columns]
     if missing:
         raise ValueError(f"Пропали колонки после очистки: {missing}")
