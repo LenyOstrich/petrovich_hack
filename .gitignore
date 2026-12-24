@@ -46,3 +46,8 @@ test.ipynb
 
 # CatBoost info
 catboost_info/
+
+# Данные для инференса
+
+df_inference_final_yes.xlsx
+Концепции_final_yes/
