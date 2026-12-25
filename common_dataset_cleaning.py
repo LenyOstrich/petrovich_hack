@@ -47,6 +47,8 @@ def clean_and_truncate(text, max_len=100):
 def load_and_clean(path: str, sheet_name=0) -> pd.DataFrame:
     df = pd.read_excel(path, sheet_name=sheet_name, dtype=str)
 
+    df = df[df["Key"].str.startswith("INITIATIVE-", na=False)].copy()
+
     df = df.drop(columns=[c for c in LEAK_COLUMNS if c in df.columns], errors="raise")
     df = df.rename(columns=RENAME_MAP)
 
@@ -98,3 +100,28 @@ def load_and_clean(path: str, sheet_name=0) -> pd.DataFrame:
         raise ValueError(f"Пропали колонки после очистки: {missing}")
 
     return df
+
+
+def aggregate_by_key(df: pd.DataFrame, key_col: str = "Key",
+                     target_col: str = "target") -> pd.DataFrame:
+    """
+    Схлопывает этапы одной инициативы в одну строку:
+      - target: сумма
+      - _date_taken: min (первая дата взятия в работу)
+      - остальные: first
+    """
+    df = df.copy()
+    df["_date_taken"] = pd.to_datetime(
+        df["_date_taken"], format="%d/%b/%y %H:%M", errors="coerce"
+    )
+
+    agg = {c: "first" for c in df.columns if c not in (key_col, target_col, "_date_taken")}
+    agg[target_col] = "sum"
+    agg["_date_taken"] = "min"
+
+    out = df.groupby(key_col, as_index=False, sort=False).agg(agg)
+
+    # вернуть _date_taken в исходный строковый формат (как ждёт temporal_split)
+    out["_date_taken"] = out["_date_taken"].dt.strftime("%d/%b/%y %H:%M")
+
+    return out.reset_index(drop=True)
